@@ -1,148 +1,192 @@
-# Local SAML IdP for Mapbox (Keycloak)
+# Mapbox SSO local tester
 
-Mapbox アカウントの SAML SSO を、各自のローカル Keycloak で検証するための構成です。
-公式の Keycloak イメージ（`quay.io/keycloak/keycloak`）をそのまま使い、初回起動時に realm 設定をインポートします。
+This repository runs Keycloak on your own machine as the IdP for testing SAML SSO with a Mapbox account.
+It uses the official Keycloak Docker image as is and loads the test configuration (SAML client, attribute mappers and test users) automatically on first start.
+You don't need to create test users or custom attributes by hand.
 
-インポートされるもの：
+![SAML sequence diagram (IdP-initiated)](docs/saml-sequence.en.png)
 
-- realm `mapbox`
-- Mapbox 用 SAML クライアント（NameID = email、RSA-SHA256 署名）
-- 属性マッパー：`email` / `firstName` / `lastName` / `role`（ユーザー属性 `mapbox_role` を送信）
-- User Profile に `mapbox_role` を定義済み
-- テストユーザー 2 人
+Figure: SAML message flow when signing in to Mapbox from the local Keycloak (IdP-initiated). The numbers show the order of events during the sign-in in step 5.
+The diagram is also available as [SVG](docs/saml-sequence.en.svg), with its Mermaid source in [docs/saml-sequence.en.mmd](docs/saml-sequence.en.mmd).
 
-| ユーザー名 | メール（NameID） | 名前（firstName / lastName） | `mapbox_role` | パスワード |
+## Overview
+
+As the diagram shows, Keycloak and Mapbox exchange SAML messages through the browser. The IdP therefore doesn't need to be exposed to the internet; it works on `localhost`.
+
+What is set up on first start:
+
+| Item | Details |
+|---|---|
+| Realm | `mapbox` |
+| SAML client | For Mapbox. NameID in email format; the response and the assertion are signed with RSA-SHA256 |
+| SAML attributes sent | `email`, `firstName`, `lastName`, `role` (the value of the user attribute `mapbox_role`) |
+| User Profile | Custom attribute `mapbox_role` already defined |
+| Test users | The 2 users below |
+
+| Username | Email (NameID) | Name | role | Password (variable in `.env`) |
 |---|---|---|---|---|
-| `mbx-root` | `root@mapbox.example.com` | Root / User | `Root` | `.env` の `ROOT_USER_PASSWORD` |
-| `mbx-admin` | `admin@mapbox.example.com` | Admin / User | `Admin` | `.env` の `ADMIN_USER_PASSWORD` |
+| `mbx-root` | `root@mapbox.example.com` | Root User | `Root` | `ROOT_USER_PASSWORD` |
+| `mbx-admin` | `admin@mapbox.example.com` | Admin User | `Admin` | `ADMIN_USER_PASSWORD` |
 
-ログイン画面ではユーザー名・メールアドレスのどちらでもログインできます。
-ユーザー名の `mbx-` は、管理コンソール（master realm）の管理者 `admin` と区別するための接頭辞です。
+Passwords are generated randomly on each person's machine during setup.
+The `mbx-` prefix keeps these usernames apart from the admin console's own `admin` user.
 
-![SAML シーケンス図（IdP-initiated）](docs/saml-sequence.png)
+## Prerequisites
 
-英語版：[docs/saml-sequence.en.png](docs/saml-sequence.en.png)
+- Docker (Docker Desktop or similar)
+- Your **Mapbox account name**
 
-## 必要なもの
+The values shown on the Mapbox SSO settings screen follow a fixed pattern. Setup builds them from your account name, so you don't need to enter them.
 
-- Docker（Docker Desktop など）
-- 自分の **Mapbox アカウント名**（Audience restriction `http://api.mapbox.com/saml/2.0/<アカウント名>` の末尾の部分）
+| Mapbox field | Value |
+|---|---|
+| Audience restriction | `http://api.mapbox.com/saml/2.0/<account name>` |
+| SSO URL | `https://api.mapbox.com/api/sso/saml` (the same for everyone) |
 
-## セットアップ
+## Setup
 
-### 1. `.env` を作る
+### 1. Get the repository
+
+```bash
+git clone https://github.com/jtogashi/mapbox-sso-local-tester.git
+cd mapbox-sso-local-tester
+```
+
+### 2. Create the settings file (.env)
 
 ```bash
 ./scripts/init-env.sh
 ```
 
-聞かれるのは **Mapbox account**（アカウント名）だけです。Audience restriction の URL をそのまま貼り付けても、アカウント名の部分だけが使われます。
-パスワードはランダムに生成され、`.env` に保存されます。
+When asked for `Mapbox account`, enter your Mapbox account name.
+You can also paste the full Audience restriction URL (`http://api.mapbox.com/saml/2.0/<account name>`).
 
-Mapbox 側の値は、次のように決まります。
+Passwords for the Keycloak admin and the test users are generated automatically and saved in `.env`.
 
-| Mapbox の項目 | 値 |
-|---|---|
-| Audience restriction | `http://api.mapbox.com/saml/2.0/<MAPBOX_ACCOUNT>`（`compose.yaml` で組み立て） |
-| SSO URL | `https://api.mapbox.com/api/sso/saml`（全員共通。`realm/mapbox-realm.json` に固定） |
-
-### 2. Keycloak を起動する
+### 3. Start Keycloak
 
 ```bash
 docker compose up -d
 ```
 
-- 管理コンソール：http://localhost:8080/admin （`.env` の `KC_ADMIN_*`）
-- 8080 番が使用中なら、`.env` の `KC_PORT` と `KC_HOSTNAME` を変更してください。
+It takes about a minute to start. It is ready when the following URL opens.
 
-### 3. IdP の情報を Mapbox に登録する
+- Admin console: http://localhost:8080/admin (username and password are `KC_ADMIN_USERNAME` / `KC_ADMIN_PASSWORD` in `.env`)
+
+If port 8080 is already in use, change `KC_PORT` and `KC_HOSTNAME` in `.env` before starting (for example `KC_PORT=18080` and `KC_HOSTNAME=http://localhost:18080`).
+
+### 4. Register the IdP with Mapbox
 
 ```bash
 ./scripts/export-metadata.sh
 ```
 
-`idp-metadata.xml` を Mapbox に渡します（アップロード、または中の値を個別に入力）。
+This creates `idp-metadata.xml`. On the Mapbox SSO settings screen, upload this file or enter the following values.
 
-| 項目 | 値 |
+| Field to register in Mapbox | Value |
 |---|---|
 | IdP Entity ID (Issuer) | `http://localhost:8080/realms/mapbox` |
-| SSO URL (Redirect / POST) | `http://localhost:8080/realms/mapbox/protocol/saml` |
-| 署名証明書 | メタデータ内の `<ds:X509Certificate>` |
+| IdP SSO URL | `http://localhost:8080/realms/mapbox/protocol/saml` |
+| Signing certificate | The contents of `<ds:X509Certificate>` in `idp-metadata.xml` |
 
-証明書は管理コンソールの **Realm settings → Keys → Keys list**（`RS256` / `SIG` の行の **Certificate**）でも確認できます。
-署名鍵は各自の初回起動時に生成されるので、証明書はメンバーごとに異なります。
+You can also find the certificate in the admin console: switch the realm to **mapbox**, open **Realm settings → Keys → Keys list**, and click **Certificate** on the row where Algorithm is `RS256` and Use is `SIG`.
+If PEM format is required, add the lines `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` before and after it.
 
-### 4. ログインする（IdP-initiated）
+The signing key is generated on each person's first start, so every certificate is different. You can't reuse someone else's certificate.
 
-http://localhost:8080/realms/mapbox/protocol/saml/clients/mapbox を開き、`mbx-root` または `mbx-admin`（パスワードは `.env`）でログインします。
-Mapbox にログインした状態になれば成功です。
+### 5. Try signing in (IdP-initiated)
 
-## 設定を変えたいとき
+Open the following URL in your browser.
 
-管理コンソール（realm `mapbox`）で自由に変更できます。
-設定・ユーザー・署名鍵は Docker ボリュームに保存されるので、`docker compose down` / `up` しても残ります。
+http://localhost:8080/realms/mapbox/protocol/saml/clients/mapbox
 
-| やりたいこと | 場所 |
+On the Keycloak login page, sign in as the user for the role you want to test (`mbx-root` or `mbx-admin`). Either the username or the email address works.
+The password is the value of the `.env` variable listed in the Overview table (for example, `ROOT_USER_PASSWORD` for `mbx-root`).
+It worked if you land on Mapbox and are signed in.
+
+## Changing the settings
+
+Switch the realm to **mapbox** in the admin console and make your changes there.
+Settings, users and the signing key are stored in a Docker volume, so they survive `docker compose down` / `docker compose up -d`.
+
+| To do this | Where in the admin console |
 |---|---|
-| ユーザーを追加する、`mapbox_role` を変える | Users |
-| ユーザー属性を追加する | Realm settings → User profile |
-| SAML 属性を追加する | Clients → Mapbox のクライアント → Client scopes → `<Client ID>-dedicated` → Add mapper |
-| 別の Mapbox アカウントにつなぐ | Clients → Mapbox のクライアント → Settings → Client ID を `http://api.mapbox.com/saml/2.0/<アカウント名>` にする |
+| Add a user or change a role | Users → select the user → `mapbox_role` on Details |
+| Add a user attribute | Realm settings → User profile → Create attribute |
+| Add a SAML attribute to send | Clients → the Mapbox client → Client scopes → `<Client ID>-dedicated` → Add mapper → By configuration → User Attribute |
+| Connect to a different Mapbox account | Clients → the Mapbox client → Settings → set Client ID to `http://api.mapbox.com/saml/2.0/<account name>` |
 
-### 自分の状態をスナップショットとして保存する
+User attributes are not saved unless they are defined in the User Profile (Keycloak 24 and later).
+
+### Save the current state
 
 ```bash
 ./scripts/export-realm.sh
 ```
 
-`local/mapbox-realm.json` に書き出します（実行中は Keycloak を一時停止します）。
-**秘密鍵とパスワードのハッシュを含むので、共有しないでください**（`local/` は `.gitignore` 済み）。
+This writes the current configuration to `local/mapbox-realm.json` (Keycloak is paused while exporting).
+If you set `REALM_IMPORT_DIR=./local` in `.env`, Keycloak starts from this state even after the volume is deleted and recreated, and keeps using the same certificate.
 
-`.env` で `REALM_IMPORT_DIR=./local` にしておくと、ボリュームを削除して作り直してもこのスナップショットから起動し、同じ証明書を使い続けられます。
+This file contains the private signing key and password hashes. **Don't share or commit it.**
 
-### 最初の状態に戻す
+### Reset to the initial state
 
-`.env` を `REALM_IMPORT_DIR=./realm`（既定）にして、ボリュームごと作り直します。
+Set `REALM_IMPORT_DIR=./realm` (the default) in `.env`, then recreate everything including the volume.
 
 ```bash
 docker compose down -v && docker compose up -d
 ```
 
-> `realm/mapbox-realm.json` のインポートは、ボリュームが空のとき（初回）だけ行われます。
-> 作り直すと署名鍵も再生成されるので、Mapbox に登録した証明書の更新が必要です。
+The signing key is regenerated, so register the certificate again as in step 4.
 
-## 共有テンプレートを更新する（メンテナー向け）
+## Customizing the realm template
 
-`realm/mapbox-realm.json` はメンバー共通のテンプレートです。秘密鍵・パスワード・ID は含めず、メンバーごとに異なる値は環境変数のプレースホルダーにしています。
+`realm/mapbox-realm.json` is imported on first start. It contains no keys, passwords or IDs; values that differ per person are environment-variable placeholders filled from `.env`.
 
-| プレースホルダー | `.env` の変数 |
+| Placeholder | Source |
 |---|---|
-| `${MAPBOX_SP_ENTITY_ID}` | Audience restriction。`compose.yaml` が `MAPBOX_ACCOUNT` から組み立てる |
-| `${ROOT_USER_PASSWORD}` | `mbx-root` のパスワード |
-| `${ADMIN_USER_PASSWORD}` | `mbx-admin` のパスワード |
+| `${MAPBOX_SP_ENTITY_ID}` | The Audience restriction, built by `compose.yaml` from `MAPBOX_ACCOUNT` |
+| `${ROOT_USER_PASSWORD}` | Password of `mbx-root` |
+| `${ADMIN_USER_PASSWORD}` | Password of `mbx-admin` |
 
-SSO URL（`https://api.mapbox.com/api/sso/saml`）は全員共通なので、テンプレートに直接書いています。
-ユーザーのユーザー名・メールアドレス・名前も全員共通の固定値で、`mapbox_role` に合わせて `mbx-<role>` / `<role>@mapbox.example.com` / `<Role> User` としています。
+The SSO URL (`https://api.mapbox.com/api/sso/saml`) is the same for everyone, so it is written in the template directly.
+Test users follow the pattern `mbx-<role>` / `<role>@mapbox.example.com` / `<Role> User`.
 
-マッパーやユーザーを追加したいときは、このファイルを直接編集します。
-ロールを追加する場合は、`users` に同じ形式で 1 件追加し、パスワードの変数を `compose.yaml`・`.env.example`・`scripts/init-env.sh` に足してください。
-コンソールで作った設定を取り込みたい場合は、`./scripts/export-realm.sh` の出力（`local/mapbox-realm.json`）から該当部分（`clients[].protocolMappers`、`users`、`components."org.keycloak.userprofile.UserProfileProvider"` など）をコピーしてください。
-その際、`id`、`secret`、`credentials` のハッシュ、`org.keycloak.keys.KeyProvider` は持ち込まないでください。
+To add a role, add an entry to `users` in the same format, and add its password variable to the `environment` of `compose.yaml`, `.env.example` and `scripts/init-env.sh`.
+To bring in settings you made in the admin console, copy the relevant parts (`clients[].protocolMappers`, `users`, `components."org.keycloak.userprofile.UserProfileProvider"` and so on) from the output of `./scripts/export-realm.sh`.
+Don't copy `id`, `secret`, credential hashes or `org.keycloak.keys.KeyProvider`.
 
-新しい変数を追加したら、`compose.yaml` の `environment`、`.env.example`、`scripts/init-env.sh` にも追加します。
+## Letting Mapbox fetch the metadata by URL
 
-## メタデータを Mapbox から URL で取得させる場合
-
-Mapbox のサーバーが IdP に直接アクセスする必要があるときだけ、トンネルで公開します。
+Normal SSO goes through browser redirects and POSTs, so the IdP doesn't need to be reachable from the internet.
+Only if Mapbox's servers must reach the IdP directly, expose it with a tunnel:
 
 ```bash
 cloudflared tunnel --url http://localhost:8080
 ```
 
-表示された `https://….trycloudflare.com` を `.env` の `KC_HOSTNAME` に設定し、`docker compose up -d` で反映します。
-通常の SSO（ブラウザ経由のリダイレクト / POST）であれば公開は不要です。
+Set the printed `https://….trycloudflare.com` URL as `KC_HOSTNAME` in `.env` and run `docker compose up -d` to apply it.
 
-## 注意
+## Troubleshooting
 
-- 組織で SSO を必須にすると、この IdP が止まっている間はログインできません。テスト用の組織かユーザーで検証してください。
-- `start-dev` は HTTP・組み込み DB の開発モードです。本番用途には使わないでください。
+Check the Keycloak logs with the following command.
+
+```bash
+docker compose logs -f keycloak
+```
+
+| Symptom | Likely cause and fix |
+|---|---|
+| Keycloak shows `Invalid Request` / `Client not found` | The Issuer sent by Mapbox doesn't match the Client ID. Check that `MAPBOX_ACCOUNT` in `.env` (or the Client ID) has the same account name as the Audience restriction on the Mapbox screen |
+| `docker compose up` stops with `required variable MAPBOX_ACCOUNT is missing` | `.env` is missing or `MAPBOX_ACCOUNT` is empty. Run `./scripts/init-env.sh` |
+| Keycloak shows `Invalid signature` | The request from Mapbox isn't signed. Turn off Client signature required on the client's Keys tab |
+| Mapbox shows an error | Check the Audience, that the registered certificate belongs to the current signing key, and the email address in the NameID |
+| Changes to `.env` have no effect | The configuration is loaded only when the volume is empty (first start). Change it in the admin console, or recreate as in "Reset to the initial state" |
+
+You can inspect the SAML messages sent and received with the **SAML-tracer** browser extension.
+
+## Notes
+
+- If SSO is made mandatory for the Mapbox organization, nobody can sign in while this IdP is down. Test with a test organization.
+- Keycloak runs in development mode (`start-dev`: HTTP, embedded database). Don't use it for production.
+- `.env` and `local/` contain passwords and the private key. Don't share them (both are in `.gitignore`).
