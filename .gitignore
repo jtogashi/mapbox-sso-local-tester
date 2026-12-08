@@ -1,0 +1,7 @@
+.env
+idp-metadata.xml
+.DS_Store
+# Personal realm snapshots contain the private SAML signing key and password hashes
+local/
+backup/
+.export.*

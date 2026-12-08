@@ -1,0 +1,29 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    # start-dev: HTTP enabled, embedded H2 database, caches disabled.
+    # --import-realm: import every JSON file in /opt/keycloak/data/import on startup
+    # (skipped when a realm with the same name already exists).
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:8080}
+      KC_HEALTH_ENABLED: "true"
+      # Values below are substituted into realm/mapbox-realm.json at first import.
+      # Mapbox "Audience restriction" (SP entity ID) is derived from the account name.
+      MAPBOX_SP_ENTITY_ID: http://api.mapbox.com/saml/2.0/${MAPBOX_ACCOUNT:?Set MAPBOX_ACCOUNT in .env (run ./scripts/init-env.sh)}
+      ROOT_USER_PASSWORD: ${ROOT_USER_PASSWORD}
+      ADMIN_USER_PASSWORD: ${ADMIN_USER_PASSWORD}
+    ports:
+      - "${KC_PORT:-8080}:8080"
+    volumes:
+      # Persist the embedded H2 database (realm config, users, signing keys)
+      # so console edits and the SAML certificate survive container recreation.
+      - keycloak-data:/opt/keycloak/data
+      # Shared template by default; point REALM_IMPORT_DIR at ./local to start
+      # from your own snapshot made by scripts/export-realm.sh.
+      - ${REALM_IMPORT_DIR:-./realm}:/opt/keycloak/data/import:ro
+
+volumes:
+  keycloak-data:

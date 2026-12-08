@@ -1,0 +1,23 @@
+%% IdP-initiated SAML SSO between the local Keycloak and Mapbox (English version).
+%% Render: mmdc -i docs/saml-sequence.en.mmd -o docs/saml-sequence.en.png -s 2 -b white
+%%{init: {"themeVariables": {"fontFamily": "'Helvetica Neue', Arial, sans-serif"}, "sequence": {"mirrorActors": false, "actorMargin": 90, "width": 190, "noteMargin": 14, "boxMargin": 12, "actorFontFamily": "'Helvetica Neue', Arial, sans-serif", "noteFontFamily": "'Helvetica Neue', Arial, sans-serif", "messageFontFamily": "'Helvetica Neue', Arial, sans-serif"}}}%%
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant B as Browser
+  participant K as Keycloak (IdP)<br/>localhost:8080<br/>realm: mapbox
+  participant M as Mapbox (SP)<br/>api.mapbox.com
+
+  U->>B: Open the IdP-initiated URL
+  B->>K: GET /realms/mapbox/protocol/saml<br/>/clients/mapbox
+  K-->>B: Login page
+  U->>B: Enter username / password
+  B->>K: POST credentials
+  Note over K,M: Build the assertion (Keycloak)<br/>NameID = email address<br/>Attributes = email, firstName, lastName, role<br/>Audience = http://api.mapbox.com<br/>/saml/2.0/<account name><br/>Sign with the RS256 signing key
+  K-->>B: Auto-submit form with SAMLResponse
+  B->>M: POST SAMLResponse<br/>https://api.mapbox.com/api/sso/saml (ACS)
+  Note over M: Verify signature<br/>(registered cert)<br/>Check Audience, NameID<br/>Grant role permissions
+  M-->>B: Signed-in session
+  B-->>U: Show the Mapbox page
+
+  Note over B,M: Keycloak and Mapbox never talk directly (everything goes through the browser)

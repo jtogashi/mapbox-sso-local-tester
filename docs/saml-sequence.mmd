@@ -1,0 +1,23 @@
+%% IdP-initiated SAML SSO between the local Keycloak and Mapbox.
+%% Render: mmdc -i docs/saml-sequence.mmd -o docs/saml-sequence.png -s 2 -b white
+%%{init: {"themeVariables": {"fontFamily": "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', sans-serif"}, "sequence": {"mirrorActors": false, "actorMargin": 90, "width": 190, "noteMargin": 14, "boxMargin": 12, "actorFontFamily": "'Hiragino Sans', sans-serif", "noteFontFamily": "'Hiragino Sans', sans-serif", "messageFontFamily": "'Hiragino Sans', sans-serif"}}}%%
+sequenceDiagram
+  autonumber
+  actor U as ユーザー
+  participant B as ブラウザ
+  participant K as Keycloak (IdP)<br/>localhost:8080<br/>realm: mapbox
+  participant M as Mapbox (SP)<br/>api.mapbox.com
+
+  U->>B: IdP-initiated の URL を開く
+  B->>K: GET /realms/mapbox/protocol/saml<br/>/clients/mapbox
+  K-->>B: ログイン画面
+  U->>B: ユーザー名・パスワードを入力
+  B->>K: POST 認証情報
+  Note over K,M: アサーションを作成（Keycloak）<br/>NameID = メールアドレス<br/>属性 = email, firstName, lastName, role<br/>Audience = http://api.mapbox.com<br/>/saml/2.0/<アカウント名><br/>RS256 の署名鍵で署名
+  K-->>B: SAMLResponse を含む自動送信フォーム
+  B->>M: POST SAMLResponse<br/>https://api.mapbox.com/api/sso/saml (ACS)
+  Note over M: 登録済みの証明書で署名を検証<br/>Audience と NameID を確認<br/>role に応じた権限を付与
+  M-->>B: ログイン済みのセッション
+  B-->>U: Mapbox の画面を表示
+
+  Note over B,M: Keycloak と Mapbox は直接通信しない（やり取りはすべてブラウザ経由）
