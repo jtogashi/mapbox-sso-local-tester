@@ -89,8 +89,10 @@ This creates `idp-metadata.xml`. On the Mapbox SSO settings screen, upload this 
 | IdP SSO URL | `http://localhost:8080/realms/mapbox/protocol/saml` |
 | Signing certificate | The contents of `<ds:X509Certificate>` in `idp-metadata.xml` |
 
-You can also find the certificate in the admin console: switch the realm to **mapbox**, open **Realm settings → Keys → Keys list**, and click **Certificate** on the row where Algorithm is `RS256` and Use is `SIG`.
-If PEM format is required, add the lines `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` before and after it.
+You can also find the certificate in the admin console: switch the realm to **mapbox**, open **Realm settings → Keys → Keys list**, and click **Certificate** on the row where Algorithm is `RS256` and Use is `SIG`. Since PEM format is required, add the lines `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` before and after it.
+
+<img width="1769" height="929" alt="Screenshot_2026-12-08_13-00-32_309" src="https://github.com/user-attachments/assets/357f4ae4-61bf-43c9-ae53-d5e1c85d1715" />
+
 
 The signing key is generated on each person's first start, so every certificate is different. You can't reuse someone else's certificate.
 
